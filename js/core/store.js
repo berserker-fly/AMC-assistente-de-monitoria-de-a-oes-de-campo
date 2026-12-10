@@ -41,10 +41,11 @@
 
   const empty = () => ({ schema: SCHEMA, criadoEm: U.nowISO(), seq: { os: 0, au: 0, oc: 0 }, ordens: [], auditorias: [], ocorrencias: [], usuarios: [], log: [], config: structuredClone(DEFAULT_CONFIG) });
 
-  const DB = { data: null };
+  const DB = { data: null, key: KEY };
+  DB.empty = () => empty();
 
   DB.load = () => {
-    try { const raw = localStorage.getItem(KEY); if (raw) { DB.data = JSON.parse(raw); DB.migrate(); return; } } catch (e) { console.warn('Base local corrompida, recriando.', e); }
+    try { const raw = localStorage.getItem(DB.key); if (raw) { DB.data = JSON.parse(raw); DB.migrate(); return; } } catch (e) { console.warn('Base local corrompida, recriando.', e); }
     DB.reset(true);
   };
   DB.migrate = () => {
@@ -52,12 +53,15 @@
     c.metas = Object.assign({}, DEFAULT_CONFIG.metas, c.metas); c.sinal = Object.assign({}, DEFAULT_CONFIG.sinal, c.sinal);
     DB.data.schema = SCHEMA;
   };
-  const persist = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(DB.data)); }
+  // Grava no navegador (cache offline no modo servidor) e agenda o envio ao servidor, se houver.
+  const gravarLocal = () => {
+    try { localStorage.setItem(DB.key, JSON.stringify(DB.data)); }
     catch (e) { U.toast('Armazenamento do navegador cheio. Exporte um backup e remova fotos antigas.', 'err'); console.error(e); }
   };
+  const persist = () => { gravarLocal(); if (AMC.Sync && AMC.Sync.ativo) AMC.Sync.agendar(); };
   DB.save = U.debounce(persist, 150);
   DB.flush = persist;
+  DB.flushSemSync = gravarLocal;
 
   DB.reset = (comSeed = true) => {
     DB.data = empty();
@@ -142,7 +146,7 @@
   DB.cat = (assunto) => DB.data.config.catalogo.find((c) => c.nome === assunto) || { nome: assunto, categoria: 'Outros', slaMin: 60, prioridade: 'normal' };
   DB.tecnicos = () => DB.data.usuarios.filter((u) => u.papel === 'tecnico' && u.ativo).map((u) => u.nome);
   DB.cidades = () => U.uniq([...DB.data.config.cidades, ...DB.data.ordens.map((o) => o.cidade), ...DB.data.auditorias.map((a) => a.cidade)]);
-  DB.usage = () => (localStorage.getItem(KEY) || '').length * 2;
+  DB.usage = () => (localStorage.getItem(DB.key) || '').length * 2;
 
   AMC.DB = DB;
   AMC.DEFAULT_CONFIG = DEFAULT_CONFIG;

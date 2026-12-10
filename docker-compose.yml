@@ -1,0 +1,26 @@
+# Implantação na nuvem com HTTPS automático (Let's Encrypt via Caddy).
+#   1. Aponte um domínio (ex.: amc.suaempresa.com.br) para o IP do servidor.
+#   2. AMC_DOMINIO=amc.suaempresa.com.br docker compose up -d
+# Os técnicos acessam https://amc.suaempresa.com.br pelo 4G e instalam como app.
+services:
+  amc:
+    build: .
+    restart: unless-stopped
+    environment:
+      - AMC_EXEMPLO=${AMC_EXEMPLO:-0}
+      - AMC_PROXY=1
+    volumes:
+      - amc-dados:/dados
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      - AMC_DOMINIO=${AMC_DOMINIO:?defina AMC_DOMINIO}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-dados:/data
+    depends_on: [amc]
+volumes:
+  amc-dados:
+  caddy-dados:

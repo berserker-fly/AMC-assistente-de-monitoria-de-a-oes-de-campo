@@ -35,7 +35,12 @@
       Auth.user = u; sessionStorage.setItem('amc.sess', u.id); DB.log('login', `${u.nome} (${PAPEIS[u.papel]})`); DB.save();
       return true;
     },
-    logout() { DB.log('logout', Auth.user?.nome); DB.flush(); Auth.user = null; sessionStorage.removeItem('amc.sess'); location.hash = ''; renderLogin(); },
+    async loginServidor(id, pin) { const u = await AMC.Sync.login(id, pin); Auth.user = u; return !!u; },
+    async logout() {
+      if (AMC.Sync.ativo) { if (!(await AMC.Sync.logout())) return; await AMC.Sync.carregarPublico().catch(() => {}); }
+      else { DB.log('logout', Auth.user?.nome); DB.flush(); }
+      Auth.user = null; sessionStorage.removeItem('amc.sess'); location.hash = ''; renderLogin();
+    },
   };
   AMC.Auth = Auth; AMC.PAPEIS = PAPEIS;
 
@@ -88,11 +93,17 @@
         <label class="f">PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required placeholder="••••"></label>
         <button class="btn btn-primary btn-lg" type="submit">Entrar</button>
       </div>
-      <p class="login-hint">Ambiente de demonstração: PIN padrão <b class="mono">${U.esc(DB.data.config.pinPadrao)}</b> (altere em Configurações). Os dados ficam salvos apenas neste navegador.</p>
+      <p class="login-hint">${AMC.Sync.ativo
+        ? (AMC.Sync.primeiroAcesso ? 'Primeiro acesso: entre como <b>Administrador</b> com o PIN <b class="mono">1234</b> e troque-o em Configurações.' : 'Conectado ao servidor A.M.C. Solicite seu PIN ao supervisor.')
+        : `Modo local (sem servidor): PIN padrão <b class="mono">${U.esc(DB.data.config.pinPadrao)}</b>. Os dados ficam salvos apenas neste navegador.`}</p>
     </form></main>`;
-    U.$('#f-login').onsubmit = (e) => {
-      e.preventDefault(); const d = U.formData(e.target);
-      if (!Auth.login(d.u, d.pin)) { U.toast('PIN incorreto.', 'err'); return; }
+    U.$('#f-login').onsubmit = async (e) => {
+      e.preventDefault(); const d = U.formData(e.target); const btn = e.target.querySelector('button[type=submit]');
+      if (AMC.Sync.ativo) {
+        btn.disabled = true; btn.textContent = 'Entrando…';
+        try { if (!(await Auth.loginServidor(d.u, d.pin))) throw new Error('Usuário inativo.'); }
+        catch (err) { U.toast(err.message || 'Falha no login.', 'err'); btn.disabled = false; btn.textContent = 'Entrar'; return; }
+      } else if (!Auth.login(d.u, d.pin)) { U.toast('PIN incorreto.', 'err'); return; }
       renderShell(); go(location.hash.slice(1) || home());
     };
   }
@@ -106,6 +117,7 @@
         <div class="brand"><span class="brand-mark">AMC</span><span>A.M.C<small>Monitoramento de Campo</small></span></div>
         <nav class="nav" id="nav" aria-label="Principal"></nav>
         <div class="side-foot">
+          <div id="sync-st" aria-live="polite"></div>
           <div class="user-chip"><span class="avatar">${U.esc(U.initials(u.nome))}</span><span><b>${U.esc(u.nome)}</b><span>${PAPEIS[u.papel]}</span></span></div>
           <div class="actions"><button class="btn btn-sm" id="b-mode">◐ Tema</button><button class="btn btn-sm btn-danger" id="b-out">Sair</button></div>
         </div>
@@ -113,7 +125,7 @@
       <main class="main" id="main" tabindex="-1"></main></div>`;
     U.$('#b-mode').onclick = () => { setMode(document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'); route(); };
     U.$('#b-out').onclick = () => Auth.logout();
-    drawNav();
+    drawNav(); AMC.Sync.status();
   }
   function drawNav() {
     const nav = U.$('#nav'); if (!nav) return;
@@ -125,7 +137,9 @@
       const b = n.badge ? n.badge() : 0;
       html += pend + `<a href="#${n.id}" class="${cur === n.id ? 'active' : ''}"><span class="ico" aria-hidden="true">${n.ico}</span>${n.l}${b ? `<span class="badge" aria-label="${b} pendentes">${b}</span>` : ''}</a>`; pend = '';
     });
+    if (AMC.podeInstalar && AMC.podeInstalar()) html += '<a href="#" id="b-pwa" style="margin-top:8px"><span class="ico">⤓</span>Instalar aplicativo</a>';
     nav.innerHTML = html;
+    const bi = U.$('#b-pwa'); if (bi) bi.onclick = (e) => { e.preventDefault(); AMC.instalarApp(); };
   }
   AMC.refreshNav = drawNav;
 
@@ -138,26 +152,55 @@
 
   function go(h) { if (location.hash.slice(1) === h) route(); else location.hash = h; }
   AMC.go = go;
-  function route() {
+  function route(opt = {}) {
     if (!Auth.user) return;
+    const rolagem = window.scrollY;
     const [view, ...args] = (location.hash.slice(1) || home()).split('/');
     const v = Auth.can(view) && AMC.Views[view] ? view : home();
     AMC.Charts.disposeAll();
     U.$('#side')?.classList.remove('open');
-    const main = U.$('#main'); main.scrollTop = 0; window.scrollTo(0, 0);
+    const main = U.$('#main'); if (!opt.manterRolagem) window.scrollTo(0, 0);
     try { AMC.Views[v](main, ...args.map(decodeURIComponent)); }
     catch (e) { console.error(e); main.innerHTML = `<div class="card empty">Erro ao abrir a tela: ${U.esc(e.message)}</div>`; }
     drawNav();
+    if (opt.manterRolagem) window.scrollTo(0, rolagem);
   }
   AMC.route = route;
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => route());
+
+  // Se não houver dados no mês corrente, abre no período completo.
+  function ajustarPeriodo() { const mes = U.today().slice(0, 7); if (!DB.data.ordens.some((o) => (o.data || '').startsWith(mes))) F.periodo = 'tudo'; }
+
+  // ── PWA: instalação no celular/PC e funcionamento offline ──
+  let pedidoInstalacao = null;
+  function registrarPWA() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker não registrado', e));
+    }
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalacao = e; drawNav(); });
+    window.addEventListener('appinstalled', () => { pedidoInstalacao = null; U.toast('A.M.C instalado neste aparelho.', 'ok'); drawNav(); });
+  }
+  AMC.instalarApp = async () => { if (!pedidoInstalacao) return; pedidoInstalacao.prompt(); await pedidoInstalacao.userChoice; pedidoInstalacao = null; drawNav(); };
+  AMC.podeInstalar = () => !!pedidoInstalacao;
 
   // ── Boot ──
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
+    registrarPWA();
+    // Aberto a partir do servidor A.M.C → modo compartilhado (sincronizado); senão, modo local.
+    const modo = await AMC.Sync.detectar();
+    if (modo) {
+      try {
+        const logado = await AMC.Sync.iniciar(modo);
+        if (logado) { Auth.user = AMC.Sync.usuarioSalvo(); ajustarPeriodo(); renderShell(); route(); return; }
+        await AMC.Sync.carregarPublico(); renderLogin(); return;
+      } catch (e) {
+        console.error(e);
+        document.body.innerHTML = `<main class="login"><div class="login-card"><h1>Servidor indisponível</h1><p>${U.esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">Tentar novamente</button></div></main>`;
+        return;
+      }
+    }
     DB.load();
-    // Se não houver dados no mês corrente, abre no período completo.
-    const mes = U.today().slice(0, 7);
-    if (!DB.data.ordens.some((o) => (o.data || '').startsWith(mes))) F.periodo = 'tudo';
+    ajustarPeriodo();
     const sid = sessionStorage.getItem('amc.sess');
     const u = sid && DB.data.usuarios.find((x) => x.id === sid && x.ativo);
     if (u) { Auth.user = u; renderShell(); route(); } else renderLogin();

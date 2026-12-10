@@ -1,0 +1,9 @@
+node_modules
+dist
+dados
+.git
+*.xlsx
+*.xls
+desktop
+build
+tools

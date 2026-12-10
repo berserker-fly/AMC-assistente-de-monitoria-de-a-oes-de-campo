@@ -5,3 +5,7 @@ node_modules/
 # planilhas originais com dados pessoais completos — não versionar
 *.xlsx
 *.xls
+node_modules/
+dist/
+dados/
+*.sqlite

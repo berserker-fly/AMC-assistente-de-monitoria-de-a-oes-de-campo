@@ -1,0 +1,21 @@
+A.M.C — Assistente de Monitoramento de Campo
+
+Este programa instala no computador:
+ - o aplicativo A.M.C (interface do supervisor/gestor);
+ - o servidor A.M.C, com banco de dados SQLite local, que atende os celulares
+   dos técnicos e os demais computadores da rede.
+
+Dados: ficam neste computador, na pasta de dados do usuário
+(%APPDATA%\A.M.C\dados). Um backup automático é feito diariamente
+(os últimos 14 são mantidos em %APPDATA%\A.M.C\dados\backups).
+
+Rede: o instalador libera as portas TCP 8787–8797 no Firewall do Windows
+apenas para redes privadas/domínio, para que os celulares conectados ao
+Wi-Fi do escritório acessem o sistema.
+
+Acesso inicial: usuário "Administrador", PIN 1234. Troque o PIN no
+primeiro acesso em Configurações.
+
+Componentes de terceiros: Electron (MIT), Apache ECharts (Apache-2.0),
+SheetJS (Apache-2.0), sql.js/SQLite (MIT / domínio público),
+node-qrcode (MIT).

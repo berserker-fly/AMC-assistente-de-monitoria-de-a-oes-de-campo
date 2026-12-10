@@ -1,0 +1,12 @@
+{$AMC_DOMINIO} {
+	encode gzip
+	reverse_proxy amc:8787 {
+		# eventos em tempo real (SSE) não podem ficar em buffer
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+}

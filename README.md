@@ -13,15 +13,82 @@ Foi construído a partir das planilhas que a equipe já usa:
 
 ## Como usar
 
-Não precisa instalar nada nem montar build. Os dados ficam salvos no navegador (`localStorage`).
+Há três formas de rodar. As três usam o mesmo aplicativo.
+
+| Forma | Para quem | Dados |
+|---|---|---|
+| **Instalador Windows** (`AMC-Instalador-1.0.0.exe`) | Escritório: um computador vira o servidor da equipe | Banco SQLite em `%APPDATA%\A.M.C\dados`, compartilhado por todos os aparelhos |
+| **Servidor na nuvem** (Docker) | Técnicos no 4G, várias cidades | Banco SQLite no volume `/dados`, com HTTPS |
+| **Só o navegador** (arquivos estáticos) | Demonstração ou uso individual | `localStorage` de cada aparelho |
+
+### 1. Instalador Windows (servidor no escritório)
+
+Execute `AMC-Instalador-1.0.0.exe`. Ele pede permissão de administrador e permite:
+
+- escolher a pasta;
+- criar atalhos no Menu Iniciar e na Área de Trabalho;
+- liberar as portas 8787–8797 no Firewall, só para redes privadas e de domínio;
+- iniciar o A.M.C junto com o Windows (opcional).
+
+Ao abrir pela primeira vez, o programa pergunta se deve carregar os dados de exemplo das planilhas.
+
+- O A.M.C continua rodando na **bandeja do sistema**, ao lado do relógio, quando a janela é fechada. Assim os celulares continuam conectados.
+- **Primeiro acesso:** usuário **Administrador**, PIN **1234**. Troque o PIN em *Configurações*.
+- **Celulares:** em *Importar / Exportar → Servidor* aparecem o endereço na rede (ex.: `http://192.168.0.10:8787`) e um QR code. O técnico lê o QR code no mesmo Wi-Fi e usa *Adicionar à tela inicial*.
+- **Backups:** são automáticos, um por dia, e os últimos 14 ficam em `%APPDATA%\A.M.C\dados\backups`. Também dá para baixar o arquivo `.sqlite` pela tela do servidor.
+- **Desinstalar:** o banco de dados é mantido, a menos que você marque *Apagar também o banco de dados*.
+
+Para gerar o instalador:
+
+```bash
+npm ci
+npm run dist:win          # no Windows (electron-builder + NSIS)
+npm run dist:win:linux    # no Linux/macOS, sem Wine (makensis + build/amc.nsi)
+npm run dist:linux        # AppImage e .deb
+```
+
+O workflow `.github/workflows/release.yml` gera os instaladores de Windows, Linux e macOS a cada tag `v*` ou pelo botão *Run workflow*.
+
+### 2. Servidor na nuvem (técnicos pelo 4G)
+
+O navegador do celular só libera **GPS, câmera e instalação como app** em endereço **HTTPS**. Por isso, para uso em campo, o recomendado é um servidor na nuvem (uma VPS de 1 GB basta):
+
+```bash
+AMC_DOMINIO=amc.suaempresa.com.br docker compose up -d
+```
+
+O Caddy obtém o certificado HTTPS automaticamente. Antes, aponte o domínio para o IP da VPS e libere as portas 80 e 443.
+
+Sem Docker, também funciona assim:
+
+```bash
+npm ci --omit=dev
+PORT=8787 AMC_DATA_DIR=/var/lib/amc node server/server.js
+```
+
+Coloque esse servidor atrás de um proxy com HTTPS. `AMC_EXEMPLO=1` carrega os dados de exemplo na primeira execução.
+
+### 3. Só o navegador
 
 ```bash
 python3 -m http.server 8080
 ```
 
-Depois abra `http://localhost:8080`. Também funciona publicado em qualquer hospedagem estática (GitHub Pages, Netlify, servidor interno).
+Abra `http://localhost:8080`. Sem o servidor, o A.M.C detecta o modo local e cada navegador guarda a sua própria base.
 
-**Acesso de demonstração:** escolha o usuário e use o PIN `1234`. Dá para trocar o PIN em *Configurações*.
+### Como funciona o tempo real e o modo offline
+
+- Toda alteração vai para o servidor em menos de 1 segundo. Os outros aparelhos recebem na hora, por *Server-Sent Events*. O indicador no menu lateral mostra *Sincronizado*, *Enviando* ou *Sem conexão · N pendentes*.
+- **Sem sinal no campo:** o técnico continua trabalhando. As alterações ficam guardadas no celular, inclusive se ele fechar o app, e são enviadas quando a conexão volta. Para abrir o app sem internet, ele precisa estar instalado por HTTPS (PWA).
+- **Conflitos:** se duas pessoas editarem a mesma OS ao mesmo tempo, vale a versão gravada primeiro no servidor, e quem perdeu é avisado. Números de OS criados offline em dois aparelhos são renumerados pelo servidor, sem sobrescrever nada.
+- **Segurança:**
+  - os PINs ficam guardados com hash scrypt;
+  - as sessões usam token, e só o hash do token fica no banco;
+  - depois de 5 PINs errados, o login fica bloqueado por 5 minutos;
+  - as permissões são checadas **no servidor**: o técnico só altera as próprias OS e não valida a si mesmo, o terceirizado só altera os registros da própria empresa, e só o supervisor exclui registros e muda configurações;
+  - tentativas negadas ficam registradas na trilha de auditoria.
+
+**Acesso de demonstração** (com os dados de exemplo): escolha o usuário e use o PIN `1234`. Para trocar o PIN, vá em *Configurações*.
 
 | Perfil | O que vê |
 |---|---|
@@ -71,6 +138,12 @@ js/core/charts.js     gráficos (ECharts) com paleta acessível a daltônicos
 js/core/importer.js   leitura dos .xlsx da equipe (SheetJS)
 js/app.js             login por perfil, rotas, filtros globais
 js/views/*.js         telas
+js/core/sync.js       sincronização com o servidor (offline-first, tempo real)
+server/               servidor Node + SQLite (sql.js), API, permissões, backups, testes
+desktop/main.js       aplicativo Windows/Linux/macOS (Electron) com o servidor embutido
+build/                ícones, roteiro NSIS do instalador, licença
+sw.js, manifest       PWA: instalar no celular e abrir sem internet
+Dockerfile, docker-compose.yml, deploy/Caddyfile   implantação na nuvem com HTTPS
 data/seed.js          dados de exemplo gerados das planilhas
 tools/gerar_seed.py   regenera data/seed.js a partir das planilhas
 vendor/               ECharts 5.5.1 e SheetJS 0.18.5 locais (funciona sem internet em campo)
@@ -85,8 +158,9 @@ python3 tools/gerar_seed.py "BASE ... - BETO - 2026.xlsx" "BASE ... - Jordan - 2
 
 ## Limitações e próximos passos
 
-- **Armazenamento local:** cada navegador tem a sua própria base. Para que técnicos e supervisor compartilhem os dados em tempo real, o próximo passo é um backend (por exemplo Supabase ou PostgreSQL com API REST). A camada `AMC.DB` já concentra todas as leituras e escritas, então a troca fica isolada nela.
-- **Autenticação:** o login por PIN serve para demonstração e separação de perfis. Não é segurança de verdade. Em produção use autenticação no servidor.
+- **Rede local sem HTTPS:** pelo endereço `http://192.168…` o celular sincroniza normalmente, mas o navegador bloqueia o GPS e a instalação offline. Para o trabalho em campo, use o servidor na nuvem com HTTPS.
+- **Instalador gerado no Linux** (`dist:win:linux`): o `A.M.C.exe` fica com o ícone padrão do Electron, porque trocar o ícone exige Wine. O instalador, os atalhos e o Painel de Controle usam o ícone do A.M.C. O build pelo GitHub Actions no Windows não tem essa limitação.
+- **Assinatura de código:** o instalador não é assinado. O Windows SmartScreen pode mostrar o aviso *Editor desconhecido*, e para continuar é preciso clicar em *Mais informações → Executar assim mesmo*. Para distribuir em larga escala, assine com um certificado de code signing.
 - **SheetJS 0.18.5** é a última versão publicada no npm e tem um aviso de *prototype pollution* ao ler arquivos manipulados de propósito (CVE-2023-30533). Aqui ela só lê planilhas da própria equipe, dentro do navegador. Para produção, atualize para a versão 0.20+ distribuída em cdn.sheetjs.com.
-- **Fotos** são comprimidas (640 px) para caber no `localStorage`, que tem cerca de 5 MB. Com backend, devem ir para armazenamento de objetos.
+- **Fotos** são comprimidas (640 px) e ficam dentro do registro. Para volumes grandes, mova as fotos para um armazenamento de objetos (S3/MinIO).
 - **Integrações sugeridas:** ERP/sistema de OS do provedor (IXC, SGP, MK-Auth etc.) via API, leitura de sinal direto da OLT e rotas por GPS.

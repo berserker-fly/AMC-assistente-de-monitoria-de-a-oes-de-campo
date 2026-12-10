@@ -1,0 +1,112 @@
+{
+  "name": "amc-monitoramento-campo",
+  "productName": "A.M.C",
+  "version": "1.0.0",
+  "description": "A.M.C — Assistente de Monitoramento de Campo: OS, ocorrências e auditoria de técnicos para provedores de telecom",
+  "author": "A.M.C",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "servidor": "node server/server.js",
+    "desktop": "electron .",
+    "test": "node --test server/test/servidor.test.js",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:linux": "electron-builder --linux AppImage deb --x64",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist:win:linux": "electron-builder --win dir --x64 && node build/gerar-instalador.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "br.com.amc.monitoramentocampo",
+    "productName": "A.M.C",
+    "copyright": "A.M.C — Assistente de Monitoramento de Campo",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "manifest.webmanifest",
+      "sw.js",
+      "css/**",
+      "js/**",
+      "data/**",
+      "vendor/**",
+      "icons/**",
+      "server/**",
+      "!server/test/**",
+      "desktop/**",
+      "package.json",
+      "!node_modules/sql.js/dist/*debug*",
+      "!node_modules/sql.js/dist/sql-asm*",
+      "!node_modules/sql.js/dist/*browser*",
+      "!node_modules/sql.js/dist/worker*",
+      "!node_modules/sql.js/.devcontainer/**",
+      "!node_modules/pngjs/coverage/**",
+      "!**/*.md",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/dist/sql-wasm.wasm"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "A.M.C",
+      "uninstallDisplayName": "A.M.C — Monitoramento de Campo",
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "language": "1046",
+      "include": "build/installer.nsh",
+      "license": "build/licenca.txt",
+      "artifactName": "AMC-Instalador-${version}.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "A.M.C",
+      "artifactName": "AMC-${version}.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.business",
+      "artifactName": "AMC-${version}.${ext}"
+    },
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ]
+  }
+}
