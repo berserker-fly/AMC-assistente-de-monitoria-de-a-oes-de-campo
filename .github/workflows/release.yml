@@ -22,7 +22,8 @@ jobs:
       - run: npm ci
       - run: npm test
       # dist/win-unpacked com o ícone do A.M.C no .exe (no Windows o rcedit funciona)
-      - run: npx electron-builder --win dir --x64 -c.win.signAndEditExecutable=true
+      - run: npx electron-builder --win dir --x64 --publish never --config.win.signAndEditExecutable=true
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: NSIS (compilador do instalador)
