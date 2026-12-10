@@ -195,8 +195,11 @@ async function iniciar(opts = {}) {
     req.on('end', () => { try { ok(partes.length ? JSON.parse(Buffer.concat(partes).toString('utf8')) : {}); } catch (e) { falha(Object.assign(new Error('JSON inválido'), { status: 400 })); } });
     req.on('error', falha);
   });
-  // X-Forwarded-For só é confiável atrás de um proxy reverso nosso (AMC_PROXY=1, ex.: Caddy no docker-compose)
-  const ipDe = (req) => ((process.env.AMC_PROXY === '1' && req.headers['x-forwarded-for']) || req.socket.remoteAddress || '').split(',')[0].trim();
+  // X-Forwarded-For só é confiável atrás de um proxy reverso nosso: Caddy (AMC_PROXY=1) ou o
+  // Tailscale Funnel / outro proxy rodando neste mesmo computador (conexão vinda de 127.0.0.1)
+  const local = (a) => /^(127\.|::1$|::ffff:127\.)/.test(a || '');
+  const ipDe = (req) => (((process.env.AMC_PROXY === '1' || local(req.socket.remoteAddress)) && req.headers['x-forwarded-for']) || req.socket.remoteAddress || '').split(',')[0].trim();
+  let urlPublica = opts.urlPublica || null;
   let portaAtual = null, proto = 'http';
 
   async function api(req, res, rota) {
@@ -206,15 +209,19 @@ async function iniciar(opts = {}) {
     if (rota === 'login' && req.method === 'POST') {
       const { id, pin } = await lerCorpo(req, 10000);
       const chave = `${ip}|${id}`; const f = falhas.get(chave);
-      if (f && f.n >= 5 && f.ate > Date.now()) return json(res, 429, { erro: `Muitas tentativas. Tente novamente em ${Math.ceil((f.ate - Date.now()) / 60000)} min.` });
+      // além do limite por aparelho, um limite por usuário (protege o PIN quando o servidor está na internet)
+      const fu = falhas.get(`*|${id}`);
+      const travado = (f && f.n >= 5 && f.ate > Date.now() && f) || (fu && fu.n >= 20 && fu.ate > Date.now() && fu);
+      if (travado) return json(res, 429, { erro: `Muitas tentativas. Tente novamente em ${Math.ceil((travado.ate - Date.now()) / 60000)} min.` });
       const u = db.usuario(id);
       const ok = u && u.ativo && confere(pin, u.pin_hash || db.param('pinPadrao'));
       if (!ok) {
         const n = (f && f.ate > Date.now() ? f.n : 0) + 1; falhas.set(chave, { n, ate: Date.now() + 5 * 60000 });
+        const nu = (fu && fu.ate > Date.now() ? fu.n : 0) + 1; falhas.set(`*|${id}`, { n: nu, ate: Date.now() + 15 * 60000 });
         db.registrarLog({ por: u ? u.nome : String(id), papel: u ? u.papel : '?', acao: 'login.falha', detalhe: `PIN incorreto (${n}ª tentativa)`, ip });
         return json(res, 401, { erro: 'PIN incorreto.' });
       }
-      falhas.delete(chave);
+      falhas.delete(chave); falhas.delete(`*|${id}`);
       const tok = crypto.randomBytes(32).toString('hex');
       db.run('INSERT INTO sessoes(token_hash, usuario_id, criado_em, expira_em, ultimo_acesso, agente) VALUES(?, ?, ?, ?, ?, ?)', [sha(tok), u.id, agora(), new Date(Date.now() + 30 * 864e5).toISOString(), agora(), String(req.headers['user-agent'] || '').slice(0, 200)]);
       db.registrarLog({ por: u.nome, papel: u.papel, acao: 'login', detalhe: `${u.nome} entrou`, ip });
@@ -240,7 +247,7 @@ async function iniciar(opts = {}) {
         req.on('close', () => clientes.delete(c));
         return;
       }
-      case 'info': if (!sup) break; return json(res, 200, { versao: VERSAO, porta: portaAtual, enderecos: enderecos(portaAtual, proto), arquivo: db.arquivo, conectados: [...clientes].map((c) => c.u), tamanhoMB: fs.existsSync(db.arquivo) ? +(fs.statSync(db.arquivo).size / 1048576).toFixed(2) : 0 });
+      case 'info': if (!sup) break; return json(res, 200, { versao: VERSAO, publico: urlPublica, porta: portaAtual, enderecos: enderecos(portaAtual, proto), arquivo: db.arquivo, conectados: [...clientes].map((c) => c.u), tamanhoMB: fs.existsSync(db.arquivo) ? +(fs.statSync(db.arquivo).size / 1048576).toFixed(2) : 0 });
       case 'qr': {
         if (!sup) break;
         const svg = await require('qrcode').toString(new URL(req.url, 'http://x').searchParams.get('t') || '', { type: 'svg', margin: 1, width: 220 });
@@ -314,7 +321,7 @@ async function iniciar(opts = {}) {
   const url = `http://localhost:${porta}`;
   log(`A.M.C ${VERSAO} em ${url}  ·  rede local: ${enderecos(porta, proto).join(', ') || '—'}  ·  banco: ${db.arquivo}`);
   const fechar = () => new Promise((ok) => { clearInterval(tRotina); clientes.forEach((c) => c.res.end()); db.gravar(); servidor.close(() => ok()); setTimeout(ok, 1500); });
-  return { url, porta, enderecos: () => enderecos(porta, proto), fechar, db };
+  return { url, porta, enderecos: () => enderecos(porta, proto), fechar, db, definirUrlPublica: (u) => { urlPublica = u || null; }, pinPadraoAtivo: () => !!db.param('primeiroAcesso', false) };
 }
 
 module.exports = { iniciar, hashPin, confere };

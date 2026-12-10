@@ -6,10 +6,11 @@
 const { app, BrowserWindow, Tray, Menu, dialog, shell, clipboard, nativeImage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const internet = require('./internet.js');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
-let janela = null, bandeja = null, servidor = null, saindo = false, avisouBandeja = false;
+let janela = null, bandeja = null, servidor = null, saindo = false, avisouBandeja = false, urlInternet = null, ligando = false;
 const dataDir = path.join(app.getPath('userData'), 'dados');
 const icone = path.join(__dirname, '..', 'icons', 'icon-512.png');
 const prefsArq = path.join(app.getPath('userData'), 'preferencias.json');
@@ -52,15 +53,71 @@ function criarJanela() {
   janela.on('closed', () => { janela = null; });
 }
 
-function montarBandeja() {
-  bandeja = new Tray(nativeImage.createFromPath(icone).resize({ width: 16, height: 16 }));
-  bandeja.setToolTip(`A.M.C — servidor em ${servidor.url}`);
+// ── Acesso pela internet (4G) via Tailscale Funnel — gratuito, endereço HTTPS fixo ──
+const caixa = (o) => dialog.showMessageBox(janela && janela.isVisible() ? janela : null, { icon: nativeImage.createFromPath(icone), title: 'A.M.C — Acesso pela internet', ...o });
+
+async function verificarInternet() {
+  try {
+    const e = await internet.estado();
+    if (e.ativo && e.porta && e.porta !== servidor.porta) { await internet.ligar(servidor.porta, () => {}, 20000); } // porta mudou desde a última vez
+    urlInternet = e.ativo ? e.url : null;
+  } catch (_) { urlInternet = null; }
+  servidor.definirUrlPublica(urlInternet);
+  montarMenu();
+}
+
+async function mostrarEnderecoInternet() {
+  const r = await caixa({ type: 'info', message: 'O A.M.C está acessível pela internet', detail: `Endereço para os celulares (4G ou Wi-Fi):\n\n${urlInternet}\n\nNo A.M.C, em Importar / Exportar, há um QR code com este endereço para os técnicos lerem com a câmera.\n\nEste computador precisa ficar ligado e conectado à internet.`, buttons: ['Copiar endereço', 'Abrir QR code no A.M.C', 'Desligar acesso pela internet', 'Fechar'], defaultId: 0, cancelId: 3 });
+  if (r.response === 0) clipboard.writeText(urlInternet);
+  if (r.response === 1) { criarJanela(); janela.loadURL(`${servidor.url}/#importar`); }
+  if (r.response === 2) {
+    const c = await caixa({ type: 'warning', message: 'Desligar o acesso pela internet?', detail: 'Os técnicos na rua (4G) ficarão sem acesso. No Wi-Fi do escritório continua funcionando.', buttons: ['Desligar', 'Cancelar'], defaultId: 1, cancelId: 1 });
+    if (c.response === 0) { await internet.desligar(); await verificarInternet(); }
+  }
+}
+
+async function acessoInternet() {
+  if (ligando) return;
+  if (urlInternet) return mostrarEnderecoInternet();
+  if (servidor.pinPadraoAtivo()) {
+    await caixa({ type: 'warning', message: 'Primeiro, troque o PIN do Administrador', detail: 'Com o A.M.C na internet, qualquer pessoa pode ver a tela de entrada. O PIN 1234 é conhecido.\n\nAbra o A.M.C, vá em Configurações → Usuários, defina um PIN novo (de preferência com 6 números) e salve. Depois clique de novo em "Acesso pela internet (4G)".', buttons: ['Abrir o A.M.C'] });
+    criarJanela(); return;
+  }
+  const e = await internet.estado();
+  if (!e.instalado) {
+    const r = await caixa({ type: 'info', message: 'Falta instalar o Tailscale (gratuito)', detail: 'O Tailscale cria um endereço seguro (HTTPS) na internet para este computador. Os celulares não precisam instalar nada.\n\n1. Clique em "Baixar o Tailscale" e instale (Avançar, Avançar, Concluir).\n2. Quando ele pedir, entre com uma conta Google, Microsoft ou GitHub.\n3. Volte aqui: ícone do A.M.C ao lado do relógio → Acesso pela internet (4G).', buttons: ['Baixar o Tailscale', 'Cancelar'], defaultId: 0, cancelId: 1 });
+    if (r.response === 0) shell.openExternal('https://tailscale.com/download/windows');
+    return;
+  }
+  if (!e.conectado) {
+    await caixa({ type: 'info', message: 'Entre na sua conta do Tailscale', detail: 'O Tailscale está instalado, mas ainda não conectado.\n\n1. Clique no ícone do Tailscale ao lado do relógio do Windows (pode estar escondido na setinha ^).\n2. Clique em "Log in" e entre com a sua conta Google, Microsoft ou GitHub.\n3. Volte aqui: ícone do A.M.C → Acesso pela internet (4G).', buttons: ['OK'] });
+    return;
+  }
+  const c = await caixa({ type: 'question', message: 'Ligar o acesso pela internet?', detail: `Os técnicos poderão usar o A.M.C pelo 4G, em qualquer lugar, no endereço:\n\n${e.url}\n\nNa primeira vez, vai abrir uma página do Tailscale no navegador: nela, clique no botão para ATIVAR (Enable) o Funnel e depois volte para cá.`, buttons: ['Ligar', 'Cancelar'], defaultId: 0, cancelId: 1 });
+  if (c.response !== 0) return;
+  ligando = true; montarMenu();
+  const r = await internet.ligar(servidor.porta, (link) => {
+    shell.openExternal(link);
+    caixa({ type: 'info', message: 'Autorize no navegador', detail: 'Abrimos uma página do Tailscale no navegador. Clique no botão para ativar (Enable) e volte para cá: o A.M.C continua sozinho.', buttons: ['OK'] });
+  });
+  ligando = false;
+  await verificarInternet();
+  if (r.ok && urlInternet) { prefs.internet = true; salvarPrefs(); return mostrarEnderecoInternet(); }
+  await caixa({ type: 'error', message: 'Não foi possível ligar o acesso pela internet', detail: `${r.erro || 'O Tailscale não confirmou o endereço.'}\n\nTente de novo. Se continuar, tire uma foto desta mensagem e envie para o suporte.`, buttons: ['OK'] });
+}
+
+function montarMenu() {
+  if (!bandeja) return;
   const enderecos = servidor.enderecos();
   const login = app.getLoginItemSettings();
+  bandeja.setToolTip(urlInternet ? `A.M.C — na internet: ${urlInternet}` : `A.M.C — servidor em ${servidor.url}`);
   bandeja.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir A.M.C', click: criarJanela },
     { type: 'separator' },
-    { label: 'Endereço para celulares/outros PCs', enabled: false },
+    { label: ligando ? 'Acesso pela internet (4G): ligando…' : urlInternet ? '🌐 Acesso pela internet (4G): LIGADO' : 'Acesso pela internet (4G)…', enabled: !ligando, click: acessoInternet },
+    ...(urlInternet ? [{ label: `   ${urlInternet}  (copiar)`, click: () => clipboard.writeText(urlInternet) }] : []),
+    { type: 'separator' },
+    { label: 'Endereço no Wi-Fi do escritório', enabled: false },
     ...(enderecos.length ? enderecos.map((u) => ({ label: `   ${u}  (copiar)`, click: () => clipboard.writeText(u) })) : [{ label: '   (sem rede)', enabled: false }]),
     { label: 'Abrir no navegador', click: () => shell.openExternal(servidor.url) },
     { type: 'separator' },
@@ -70,6 +127,12 @@ function montarBandeja() {
     { type: 'separator' },
     { label: 'Sair (encerra o servidor)', click: () => { saindo = true; app.quit(); } },
   ]));
+}
+
+function montarBandeja() {
+  bandeja = new Tray(nativeImage.createFromPath(icone).resize({ width: 16, height: 16 }));
+  montarMenu();
+  bandeja.on('click', () => bandeja.popUpContextMenu());
   bandeja.on('double-click', criarJanela);
 }
 
@@ -90,4 +153,5 @@ app.whenReady().then(async () => {
   if (prefs.porta !== servidor.porta) { prefs.porta = servidor.porta; salvarPrefs(); }
   montarBandeja();
   if (!process.argv.includes('--oculto')) criarJanela();
+  verificarInternet(); setInterval(verificarInternet, 10 * 60000).unref();
 });

@@ -105,3 +105,21 @@ test('banco persiste em disco', async () => {
   srv.db.gravar();
   assert.ok(fs.statSync(path.join(dir, 'amc.sqlite')).size > 100000);
 });
+
+test('endereço da internet aparece para o supervisor', async () => {
+  const adm = await entrar('u-admin', '1234');
+  assert.equal((await chamar('/api/info', { token: adm })).body.publico, null);
+  srv.definirUrlPublica('https://escritorio.exemplo.ts.net');
+  assert.equal((await chamar('/api/info', { token: adm })).body.publico, 'https://escritorio.exemplo.ts.net');
+  assert.equal(srv.pinPadraoAtivo(), true);
+});
+
+test('limite por usuário vale mesmo trocando de IP (proxy local)', async () => {
+  const pub = (await chamar('/api/publico')).body;
+  const alvo = pub.usuarios.filter((u) => u.papel === 'tecnico')[1];
+  for (let i = 0; i < 20; i++) {
+    await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.0.0.${i}` }, body: JSON.stringify({ id: alvo.id, pin: '0000' }) });
+  }
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.1.1' }, body: JSON.stringify({ id: alvo.id, pin: '1234' }) });
+  assert.equal(r.status, 429);
+});

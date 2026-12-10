@@ -67,12 +67,13 @@
     try {
       const i = await AMC.Sync.api('info');
       const tok = encodeURIComponent(AMC.Sync.token());
-      const urls = [location.origin, ...i.enderecos].filter((u, k, a) => a.indexOf(u) === k && !/localhost|127\.0\.0\.1/.test(u));
+      const urls = [i.publico, location.origin, ...i.enderecos].filter((u, k, a) => u && a.indexOf(u) === k && !/localhost|127\.0\.0\.1/.test(u));
+      const rotulo = (u) => (u === i.publico ? '🌐 Internet (4G e Wi-Fi)' : '📶 Só no Wi-Fi do escritório');
       el.innerHTML = `<div class="grid g2"><div><dl class="dl"><dt>Versão</dt><dd>${U.esc(i.versao)}</dd><dt>Banco de dados</dt><dd class="mono" style="white-space:normal;word-break:break-all">${U.esc(i.arquivo)}</dd><dt>Tamanho</dt><dd>${U.n(i.tamanhoMB, 2)} MB</dd>
         <dt>Conectados agora</dt><dd>${i.conectados.length ? U.esc([...new Set(i.conectados)].join(', ')) : '—'}</dd></dl>
         <div class="section-title">Como conectar os celulares</div><ol class="muted" style="padding-left:18px;font-size:.86rem;display:grid;gap:4px"><li>No celular, abra o Chrome e aponte a câmera para o QR code (ou digite o endereço).</li><li>Entre com o usuário e PIN do técnico.</li><li>No menu do Chrome, toque em <b>Instalar app</b> / <b>Adicionar à tela inicial</b>.</li></ol>
-        <p class="dim" style="font-size:.78rem;margin-top:8px">Na rede do escritório (Wi-Fi) os endereços abaixo funcionam direto. Para técnicos na rua (4G), o servidor precisa estar na internet com HTTPS — veja “Implantação na nuvem” no README.</p></div>
-        <div class="actions" style="align-items:flex-start">${urls.length ? urls.slice(0, 2).map((u) => `<div style="text-align:center"><img src="api/qr?t=${encodeURIComponent(u)}&token=${tok}" alt="QR code ${U.esc(u)}" width="170" height="170" style="background:#fff;border-radius:10px;padding:6px"><div class="mono" style="margin-top:6px">${U.esc(u)}</div></div>`).join('') : '<p class="muted">Nenhum endereço de rede encontrado.</p>'}</div></div>`;
+        <p class="dim" style="font-size:.78rem;margin-top:8px">${i.publico ? 'O endereço da internet funciona em qualquer lugar (4G), com GPS e app instalado. Use sempre esse no celular dos técnicos.' : 'Estes endereços só funcionam no Wi-Fi do escritório. Para os técnicos na rua (4G), ligue o acesso pela internet: ícone do A.M.C ao lado do relógio → <b>Acesso pela internet (4G)</b>.'}</p></div>
+        <div class="actions" style="align-items:flex-start">${urls.length ? urls.slice(0, 2).map((u) => `<div style="text-align:center"><img src="api/qr?t=${encodeURIComponent(u)}&token=${tok}" alt="QR code ${U.esc(u)}" width="170" height="170" style="background:#fff;border-radius:10px;padding:6px"><div style="margin-top:6px;font-size:.8rem;font-weight:600">${rotulo(u)}</div><div class="mono" style="font-size:.78rem">${U.esc(u)}</div></div>`).join('') : '<p class="muted">Nenhum endereço de rede encontrado.</p>'}</div></div>`;
     } catch (e) { el.innerHTML = U.pill(`Não foi possível consultar o servidor: ${e.message}`, 'crit'); }
   }
 

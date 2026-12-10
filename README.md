@@ -17,7 +17,7 @@ Há três formas de rodar. As três usam o mesmo aplicativo.
 
 | Forma | Para quem | Dados |
 |---|---|---|
-| **Instalador Windows** (`AMC-Instalador-1.0.0.exe`) | Escritório: um computador vira o servidor da equipe | Banco SQLite em `%APPDATA%\A.M.C\dados`, compartilhado por todos os aparelhos |
+| **Instalador Windows** (`AMC-Instalador-1.1.0.exe`) | Escritório: um computador vira o servidor da equipe | Banco SQLite em `%APPDATA%\A.M.C\dados`, compartilhado por todos os aparelhos |
 | **Servidor na nuvem** (Docker) | Técnicos no 4G, várias cidades | Banco SQLite no volume `/dados`, com HTTPS |
 | **Só o navegador** (arquivos estáticos) | Demonstração ou uso individual | `localStorage` de cada aparelho |
 
@@ -25,9 +25,9 @@ Há três formas de rodar. As três usam o mesmo aplicativo.
 
 **Jeito mais fácil:** dê dois cliques em `Instalar-AMC.exe`. Ele instala e abre o A.M.C sozinho, sem perguntas e sem senha de administrador. Na primeira vez, se o Windows perguntar sobre o Firewall, clique em *Permitir acesso* para os celulares conseguirem se conectar.
 
-O instalador completo (`AMC-Instalador-1.0.0.exe`) é para o técnico de TI. Ele oferece as opções abaixo.
+O instalador completo (`AMC-Instalador-1.1.0.exe`) é para o técnico de TI. Ele oferece as opções abaixo.
 
-Execute `AMC-Instalador-1.0.0.exe`. Ele pede permissão de administrador e permite:
+Execute `AMC-Instalador-1.1.0.exe`. Ele pede permissão de administrador e permite:
 
 - escolher a pasta;
 - criar atalhos no Menu Iniciar e na Área de Trabalho;
@@ -52,6 +52,17 @@ npm run dist:linux        # AppImage e .deb
 ```
 
 O workflow `.github/workflows/release.yml` gera os instaladores de Windows, Linux e macOS a cada tag `v*` ou pelo botão *Run workflow*.
+
+### Acesso pela internet (4G) de graça, com o computador do escritório
+
+Para os técnicos usarem pelo 4G sem pagar servidor, o A.M.C usa o **Tailscale Funnel** (gratuito). Ele cria um endereço HTTPS fixo, como `https://escritorio.tail1234.ts.net`, que leva até o computador do escritório. Os celulares **não** instalam nada.
+
+1. No computador do escritório, troque o PIN do Administrador (*Configurações → Usuários*).
+2. Clique no ícone do A.M.C ao lado do relógio e escolha **Acesso pela internet (4G)…**.
+3. Siga as janelas: baixar e instalar o Tailscale, entrar com uma conta Google, Microsoft ou GitHub, e clicar em **Enable** na página que abrir.
+4. O endereço da internet aparece com um QR code em *Importar / Exportar*. Os técnicos leem o QR code e instalam o app.
+
+O computador do escritório precisa ficar ligado e com internet. Com o HTTPS, o GPS e o uso sem sinal funcionam no celular.
 
 ### 2. Servidor na nuvem (técnicos pelo 4G)
 
