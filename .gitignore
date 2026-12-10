@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+# planilhas originais com dados pessoais completos — não versionar
+*.xlsx
+*.xls
