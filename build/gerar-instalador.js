@@ -19,6 +19,11 @@ if (fs.existsSync(cache)) fs.readdirSync(cache).filter((d) => d.startsWith('nsis
   const plat = process.platform === 'win32' ? 'Bin/makensis.exe' : process.platform === 'darwin' ? 'mac/makensis' : 'linux/makensis';
   candidatos.push({ bin: path.join(cache, d, plat), dir: path.join(cache, d) });
 });
+if (process.platform === 'win32') {
+  const lc = path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'nsis');
+  if (fs.existsSync(lc)) fs.readdirSync(lc).filter((d) => d.startsWith('nsis-3')).forEach((d) => candidatos.push({ bin: path.join(lc, d, 'Bin', 'makensis.exe'), dir: path.join(lc, d) }));
+  ['ProgramFiles(x86)', 'ProgramFiles'].forEach((v) => process.env[v] && candidatos.push({ bin: path.join(process.env[v], 'NSIS', 'makensis.exe'), dir: path.join(process.env[v], 'NSIS') }));
+}
 candidatos.push({ bin: 'makensis', dir: null });
 const nsis = candidatos.find((c) => c.dir === null || fs.existsSync(c.bin));
 

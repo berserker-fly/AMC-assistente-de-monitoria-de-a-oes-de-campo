@@ -1,28 +1,18 @@
 name: Instaladores
 
+# Para publicar: no GitHub, Releases → "Draft a new release" → tag v1.0.0 → Publish.
+# Este workflow monta os instaladores num Windows e os anexa à página da versão.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
-  push:
-    tags: ['v*']
+
+permissions:
+  contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            script: dist:win
-            files: dist/*.exe
-          - os: ubuntu-latest
-            script: dist:linux
-            files: |
-              dist/*.AppImage
-              dist/*.deb
-          - os: macos-latest
-            script: dist:mac
-            files: dist/*.dmg
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,15 +21,36 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run ${{ matrix.script }}
+      # dist/win-unpacked com o ícone do A.M.C no .exe (no Windows o rcedit funciona)
+      - run: npx electron-builder --win dir --x64 -c.win.signAndEditExecutable=true
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: NSIS (compilador do instalador)
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      # Instalar-AMC.exe (um clique) e AMC-Instalador-<versão>.exe (completo, com opções)
+      - run: node build/gerar-instalador.js
       - uses: actions/upload-artifact@v4
         with:
-          name: amc-${{ matrix.os }}
-          path: ${{ matrix.files }}
+          name: amc-windows
+          path: |
+            dist/Instalar-AMC.exe
+            dist/AMC-Instalador-*.exe
           if-no-files-found: error
-      - if: startsWith(github.ref, 'refs/tags/')
+      - if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.files }}
+          tag_name: ${{ github.event.release.tag_name }}
+          files: |
+            dist/Instalar-AMC.exe
+            dist/AMC-Instalador-*.exe
+          append_body: true
+          body: |
+
+            ## Como instalar (Windows 10/11)
+            1. Baixe **Instalar-AMC.exe** aqui embaixo, em *Assets*.
+            2. Dê dois cliques no arquivo baixado.
+            3. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
+            4. O A.M.C abre sozinho. Primeiro acesso: usuário **Administrador**, PIN **1234**.
+
+            *AMC-Instalador-…exe* é o instalador completo (com opções), para o técnico de TI.
