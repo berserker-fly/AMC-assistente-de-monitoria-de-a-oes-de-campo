@@ -23,6 +23,10 @@ Há três formas de rodar. As três usam o mesmo aplicativo.
 
 ### 1. Instalador Windows (servidor no escritório)
 
+**Jeito mais fácil:** dê dois cliques em `Instalar-AMC.exe`. Ele instala e abre o A.M.C sozinho, sem perguntas e sem senha de administrador. Na primeira vez, se o Windows perguntar sobre o Firewall, clique em *Permitir acesso* para os celulares conseguirem se conectar.
+
+O instalador completo (`AMC-Instalador-1.0.0.exe`) é para o técnico de TI. Ele oferece as opções abaixo.
+
 Execute `AMC-Instalador-1.0.0.exe`. Ele pede permissão de administrador e permite:
 
 - escolher a pasta;

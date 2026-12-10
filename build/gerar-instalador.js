@@ -22,10 +22,12 @@ if (fs.existsSync(cache)) fs.readdirSync(cache).filter((d) => d.startsWith('nsis
 candidatos.push({ bin: 'makensis', dir: null });
 const nsis = candidatos.find((c) => c.dir === null || fs.existsSync(c.bin));
 
-const args = [`-DVERSAO=${versao}`, `-DORIGEM=${origem}`, `-DSAIDA=${saida}`, `-DRAIZ=${raiz}`, '-V2', path.join(__dirname, 'amc.nsi')];
 const env = { ...process.env };
 if (nsis.dir) env.NSISDIR = nsis.dir;
 console.log(`makensis: ${nsis.bin}`);
-execFileSync(nsis.bin, args, { stdio: 'inherit', env });
-const mb = (fs.statSync(saida).size / 1048576).toFixed(1);
-console.log(`\nInstalador gerado: ${saida} (${mb} MB)`);
+// amc.nsi = instalador completo (assistente, firewall, todos os usuários)
+// amc-rapido.nsi = um clique, sem administrador (para quem só quer instalar e usar)
+[['amc.nsi', saida], ['amc-rapido.nsi', path.join(raiz, 'dist', 'Instalar-AMC.exe')]].forEach(([nsi, out]) => {
+  execFileSync(nsis.bin, [`-DVERSAO=${versao}`, `-DORIGEM=${origem}`, `-DSAIDA=${out}`, `-DRAIZ=${raiz}`, '-V2', path.join(__dirname, nsi)], { stdio: 'inherit', env });
+  console.log(`Instalador gerado: ${out} (${(fs.statSync(out).size / 1048576).toFixed(1)} MB)`);
+});
